@@ -1,0 +1,4 @@
+Package: @electric-sql/pglite@0.6.1
+Source: https://registry.npmjs.org/@electric-sql/pglite/-/pglite-0.6.1.tgz
+Integrity: sha512-vdKk6mgzw8uqouCyPa20eNhPafF1OI5LXTvdWBj2plJhDHT2j5ohDdVdZUClJrWwU5MZZB018z68qZec/JmjRw==
+Only the browser runtime and btree_gist extension assets are vendored here.
