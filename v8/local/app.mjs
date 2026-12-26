@@ -79,6 +79,7 @@ async function boot() {
     wireBackup(db);
     if (sessionStorage.getItem(database + '-restored')) {
       sessionStorage.removeItem(database + '-restored');
+      byId('localBackup').open = true;
       status.textContent = 'กู้คืนข้อมูลจากไฟล์สำรองแล้ว';
     }
     // Keep the lock until the document is discarded.
