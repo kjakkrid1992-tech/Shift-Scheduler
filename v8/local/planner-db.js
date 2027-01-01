@@ -82,18 +82,29 @@
               (!job.end_date || job.end_date >= start)),
         )
         .map((job) => {
-          const rate = [...(job.compensation_history || [])]
+          const sortedRates = [...(job.compensation_history || [])]
             .filter((item) => item.effective_from <= end)
-            .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
+            .sort((a, b) => b.effective_from.localeCompare(a.effective_from));
+          const initialRate =
+            sortedRates.find((item) => item.effective_from <= start) ||
+            sortedRates[sortedRates.length - 1] ||
+            sortedRates[0];
           const pref = schedule?.preferences?.[job.id];
           return {
             id: job.id,
             name: person.nickname || [person.first_name, person.last_name].filter(Boolean).join(' '),
             role: job.position,
+            payType: job.employment_type,
             start: job.start_date,
             end: job.end_date,
-            hourlyRate: job.employment_type === 'hourly' ? Number(rate?.base_rate || 0) : 0,
-            otRate: Number(rate?.ot_rate || 0),
+            rates: sortedRates.map((item) => ({
+              effectiveFrom: item.effective_from,
+              baseRate: Number(item.base_rate || 0),
+              otRate: Number(item.ot_rate || 0),
+            })),
+            baseRate: Number(initialRate?.base_rate || 0),
+            hourlyRate: job.employment_type === 'hourly' ? Number(initialRate?.base_rate || 0) : 0,
+            otRate: Number(initialRate?.ot_rate || 0),
             prefOffDay: Number(pref?.off_days?.[0] ?? -1),
             offDays: (pref?.off_days || []).map(Number),
             leaveRequests: pref?.leave_dates ?? [],
@@ -142,13 +153,20 @@
     if (!scope || scope.schedule?.status === 'confirmed') throw new Error('ตารางนี้แก้ไขไม่ได้');
     let { schedule, rows } = scope;
     const preferences = structuredClone(schedule?.preferences || {});
+    const normalizeLeave = (raw) => {
+      const value = String(raw || '').trim();
+      const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+      if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+      return value;
+    };
     for (const employee of employees) {
-      const leave = [...new Set(employee.leaveRequests)];
+      const leave = [...new Set(employee.leaveRequests.map(normalizeLeave).filter(Boolean))];
       if (
         leave.some((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day) || day < scope.start || day > scope.end)
       ) {
-        throw new Error('กรุณาระบุวันลาในรอบที่เลือกเป็น YYYY-MM-DD');
+        throw new Error('กรุณาระบุวันลาในรอบที่เลือกเป็น DD/MM/YYYY หรือ YYYY-MM-DD');
       }
+      employee.leaveRequests = leave;
       const previousOff = preferences[employee.id]?.off_days || [];
       const off =
         employee.prefOffDay === Number(previousOff[0] ?? -1)
@@ -277,7 +295,10 @@
       p_schedule: schedule.id,
       p_revision: schedule.revision,
     });
-    if (error?.message === 'Draft changed or no longer exists')
+    if (
+      error?.message === 'Draft changed or no longer exists' ||
+      /STALE_SCHEDULE/i.test(error?.message || '')
+    )
       throw new Error('ร่างถูกแก้ไขหรือถูกลบแล้ว กรุณาเปิดประวัติใหม่');
     if (error?.message === 'Round has attendance or cash advances')
       throw new Error('รอบนี้มีข้อมูลลงเวลาหรือเงินเบิกแล้ว จึงลบตารางฉบับสุดท้ายไม่ได้');
@@ -299,8 +320,20 @@
     );
   }
 
+  const activeDepartments = departments.filter((d) => d.active);
+  const staffedDeptIds = new Set(
+    staff.flatMap((person) =>
+      (person.employment_records || [])
+        .filter((job) => !job.end_date || job.end_date >= today)
+        .map((job) => job.department_id),
+    ),
+  );
+  const defaultDepartment =
+    activeDepartments.find((d) => staffedDeptIds.has(d.id))?.id || activeDepartments[0]?.id || '';
+
   window.MainScheduleDB = {
-    departments: departments.filter((d) => d.active),
+    departments: activeDepartments,
+    defaultDepartment,
     selection, remember,
     periodYear: period.getFullYear(),
     periodMonth: period.getMonth(),
@@ -315,10 +348,20 @@
   window.addEventListener('DOMContentLoaded', () => {
     const frame = window.frameElement;
     document.body.style.minHeight = '0';
+    let lastHeight = 0;
+    let rafId = 0;
     const resize = () => {
-      frame.style.height = Math.max(620, document.body.scrollHeight + 8) + 'px';
+      rafId = 0;
+      const next = Math.max(620, document.body.scrollHeight + 8);
+      if (Math.abs(next - lastHeight) >= 2) {
+        lastHeight = next;
+        frame.style.height = next + 'px';
+      }
     };
-    new ResizeObserver(resize).observe(document.body);
-    resize();
+    const scheduleResize = () => {
+      if (!rafId) rafId = requestAnimationFrame(resize);
+    };
+    new ResizeObserver(scheduleResize).observe(document.body);
+    scheduleResize();
   });
 })();

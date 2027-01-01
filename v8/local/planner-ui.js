@@ -48,18 +48,25 @@ document.addEventListener('DOMContentLoaded', () => {
     const addNewStaffBtn = document.getElementById('add-new-staff-btn');
     const saveStaffBtn = document.getElementById('save-staff-btn');
 
-    // ---- THEME (โหมดครีมอบอุ่นเป็นค่าเริ่มต้น + ปรับตามระบบอัตโนมัติ) ----
+    // ---- THEME (ซิงก์ธีมเดียวกับหน้าหลัก Preset-Chat style) ----
     const THEME_KEY = 'pt_theme';
     function applyTheme(theme) {
         document.documentElement.dataset.theme = theme;
         const btn = document.getElementById('theme-toggle');
-        if (btn) btn.textContent = theme === 'dark' ? '☀️ โหมดกลางวัน' : '🌙 โหมดกลางคืน';
+        if (btn) btn.textContent = theme === 'dark' ? '☀️ โหมดสว่าง' : '🌙 โหมดมืด';
     }
-    applyTheme(document.documentElement.dataset.theme || 'light');
+    window.applyPlannerTheme = applyTheme;
+    const parentTheme = (() => {
+        try { return window.parent?.document?.documentElement?.dataset?.theme; } catch { return ''; }
+    })();
+    applyTheme(parentTheme || document.documentElement.dataset.theme || 'light');
     document.getElementById('theme-toggle').addEventListener('click', () => {
         const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-        localStorage.setItem(THEME_KEY, next);
-        applyTheme(next);
+        if (window.parent?.setV8Theme) window.parent.setV8Theme(next);
+        else {
+            localStorage.setItem(THEME_KEY, next);
+            applyTheme(next);
+        }
     });
     // ปรับตามแสงรอบตัว (ค่าระบบ) อัตโนมัติ หากผู้ใช้ยังไม่เคยเลือกเอง
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
@@ -102,7 +109,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const departmentSelect = document.getElementById('planner-department');
         departmentSelect.replaceChildren(...planner.departments.map(d => new Option(d.name, d.id)));
         const preferred = planner.departments.find(d => d.id === planner.selection?.department) ||
-            planner.departments.find(d => d.name === 'หน้าร้าน');
+            planner.departments.find(d => d.id === planner.defaultDepartment) ||
+            planner.departments[0];
         if (preferred) departmentSelect.value = preferred.id;
         let department = departmentSelect.value;
         departmentSelect.onchange = () => {
@@ -210,6 +218,51 @@ document.addEventListener('DOMContentLoaded', () => {
             : 'จัดครบ ' + result.total + ' กะหลัก · ยังไม่ได้บันทึกร่าง');
     }
 
+    // ---- PAY RATE HELPERS (รองรับรายชั่วโมง / รายวัน / รายเดือน และเปลี่ยนเรทระหว่างรอบ) ----
+    const payUnitText = { hourly: 'บ./ชม.', daily: 'บ./วัน', monthly: 'บ./เดือน' };
+    function rateOn(emp, isoDate) {
+        const list = emp.rates || [];
+        if (list.length) {
+            const matched = list.find(r => r.effectiveFrom <= isoDate);
+            if (matched) return matched;
+        }
+        return { baseRate: Number(emp.baseRate ?? emp.hourlyRate ?? 0), otRate: Number(emp.otRate ?? 0) };
+    }
+    function rateSummaryText(emp) {
+        const unit = payUnitText[emp.payType] || 'บ./ชม.';
+        const list = emp.rates || [];
+        const startIso = scheduleData[0]?.date;
+        const endIso = scheduleData[scheduleData.length - 1]?.date;
+        const inRange = startIso && endIso
+            ? list.filter(r => r.effectiveFrom <= endIso)
+            : list;
+        const startRate = startIso ? inRange.find(r => r.effectiveFrom <= startIso) : inRange[inRange.length - 1];
+        const endRate = inRange[0] || startRate;
+        if (!startRate && !endRate) return 'ยังไม่ได้ตั้งเรทค่าแรง';
+        const baseA = Number((startRate || endRate).baseRate || 0);
+        const baseB = Number((endRate || startRate).baseRate || 0);
+        const otA = Number((startRate || endRate).otRate || 0);
+        const otB = Number((endRate || startRate).otRate || 0);
+        const baseLabel = baseA !== baseB ? `${baseA.toLocaleString()}→${baseB.toLocaleString()} ${unit} (เปลี่ยนเรทระหว่างรอบ)` : `${baseB.toLocaleString()} ${unit}`;
+        const otLabel = otA !== otB ? `${otA.toLocaleString()}→${otB.toLocaleString()} บ./ชม.` : `${otB.toLocaleString()} บ./ชม.`;
+        return `เรท ${baseLabel} · OT ${otLabel}`;
+    }
+    function computeDailyPay(emp, isoDate, normalHrs, otHrs) {
+        const r = rateOn(emp, isoDate);
+        const otPay = otHrs * r.otRate;
+        if (emp.payType === 'monthly') return { normalPay: 0, otPay, total: otPay, rate: r, partialDaily: false };
+        if (emp.payType === 'daily') {
+            const partialDaily = normalHrs > 0 && normalHrs < 8;
+            const normalPay = normalHrs >= 8 ? r.baseRate : (r.baseRate * normalHrs) / 8;
+            return { normalPay, otPay, total: normalPay + otPay, rate: r, partialDaily };
+        }
+        const normalPay = normalHrs * r.baseRate;
+        return { normalPay, otPay, total: normalPay + otPay, rate: r, partialDaily: false };
+    }
+    function formatMoney(v) {
+        return Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    }
+
     // ---- UI RENDERERS ----
     function renderEmployeePanels() {
         employeePanelsContainer.innerHTML = '';
@@ -218,7 +271,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
         employees.forEach((emp, index) => {
             const colorClass = `color-${index % 5}`;
-            const otRate = emp.otRate || (emp.hourlyRate * 1.5);
             const isFocused = focusedId === emp.id;
             const leaveBadge = (emp.leaveRequests && emp.leaveRequests.length > 0)
                 ? `<span class="stat stat-leave">🏖️ ลา ${emp.leaveRequests.length} วัน</span>` : '';
@@ -265,7 +317,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <span class="emp-avatar sm ${colorClass}">${escapeHTML((emp.name || '?').charAt(0))}</span>
                         <strong>${escapeHTML(emp.name)}</strong>
                     </div>
-                    <div class="pay-rate mb-2">เรท ${emp.hourlyRate} บ./ชม. · OT ${otRate} บ./ชม.</div>
+                    <div class="pay-rate mb-2">${escapeHTML(rateSummaryText(emp))}</div>
                     <ul class="pay-lines">
                         <li id="salary-shifts-${emp.id}">เข้ากะ: -</li>
                         <li id="salary-normal-${emp.id}">ค่าแรงปกติ: 0 บาท</li>
@@ -555,7 +607,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function validateAndSummarize() {
         const stats = {};
-        employees.forEach(e => stats[e.id] = { workShifts: 0, normalHrs: 0, otHrs: 0, totalPay: 0, byTemplate: {} });
+        const empById = new Map(employees.map(e => [e.id, e]));
+        employees.forEach(e => stats[e.id] = { workShifts: 0, normalHrs: 0, otHrs: 0, normalPay: 0, otPay: 0, totalPay: 0, byTemplate: {} });
 
         scheduleData.forEach(day => {
             const dailyHrsByEmp = {};
@@ -569,18 +622,26 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             for (let empId in dailyHrsByEmp) {
                 const totalDailyHrs = dailyHrsByEmp[empId];
-                if (totalDailyHrs > 8) {
-                    stats[empId].normalHrs += 8; stats[empId].otHrs += (totalDailyHrs - 8);
-                } else {
-                    stats[empId].normalHrs += totalDailyHrs;
+                const dayNormHrs = totalDailyHrs > 8 ? 8 : totalDailyHrs;
+                const dayOtHrs = totalDailyHrs > 8 ? totalDailyHrs - 8 : 0;
+                stats[empId].normalHrs += dayNormHrs;
+                stats[empId].otHrs += dayOtHrs;
+                const emp = empById.get(empId);
+                if (emp) {
+                    const calc = computeDailyPay(emp, day.date, dayNormHrs, dayOtHrs);
+                    stats[empId].normalPay += calc.normalPay;
+                    stats[empId].otPay += calc.otPay;
                 }
             }
         });
 
+        const periodEndIso = scheduleData[scheduleData.length - 1]?.date || '';
         employees.forEach(emp => {
             const stat = stats[emp.id];
-            const otRate = emp.otRate || (emp.hourlyRate * 1.5);
-            stat.totalPay = (stat.normalHrs * emp.hourlyRate) + (stat.otHrs * otRate);
+            if (emp.payType === 'monthly') {
+                stat.normalPay = periodEndIso ? rateOn(emp, periodEndIso).baseRate : Number(emp.baseRate || 0);
+            }
+            stat.totalPay = stat.normalPay + stat.otPay;
 
             const summaryWork = document.getElementById(`summary-work-${emp.id}`);
             const summaryOt = document.getElementById(`summary-ot-${emp.id}`);
@@ -598,9 +659,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const salNormalText = document.getElementById(`salary-normal-${emp.id}`);
             const salOtText = document.getElementById(`salary-ot-${emp.id}`);
             const salTotalText = document.getElementById(`salary-total-${emp.id}`);
-            if(salNormalText) salNormalText.textContent = `ค่าแรงปกติ: ${(stat.normalHrs * emp.hourlyRate).toLocaleString()} บ.`;
-            if(salOtText) salOtText.textContent = `ค่า OT: ${(stat.otHrs * otRate).toLocaleString()} บ.`;
-            if(salTotalText) salTotalText.textContent = `รวมเป็นเงิน: ${stat.totalPay.toLocaleString()} บ.`;
+            if(salNormalText) salNormalText.textContent = emp.payType === 'monthly'
+                ? `ฐานเงินเดือนประจำ: ${formatMoney(stat.normalPay)} บ.`
+                : `ค่าแรงปกติ: ${formatMoney(stat.normalPay)} บ.`;
+            if(salOtText) salOtText.textContent = `ค่า OT: ${formatMoney(stat.otPay)} บ.`;
+            if(salTotalText) salTotalText.textContent = `รวมประมาณการ: ${formatMoney(stat.totalPay)} บ.`;
         });
     }
 
@@ -623,6 +686,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---- STAFF MANAGEMENT MODAL ----
     manageStaffBtn.addEventListener('click', () => { renderStaffEditList(); staffModal.classList.remove('hidden'); });
     closeStaffModal.addEventListener('click', () => staffModal.classList.add('hidden'));
+    staffModal.addEventListener('click', (e) => { if (e.target === staffModal) staffModal.classList.add('hidden'); });
 
     function renderStaffEditList() {
         staffEditList.innerHTML = '';
@@ -635,21 +699,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
             let roleOptions = roleChoices.map(r => `<option value="${escapeHTML(r)}" ${emp.role === r ? 'selected' : ''}>${escapeHTML(r)}</option>`).join('');
             let leaveStr = (emp.leaveRequests || []).join(', ');
+            const displayBase = Number(emp.baseRate ?? emp.hourlyRate ?? 0);
+            const displayOt = Number(emp.otRate ?? 0);
+            const unitLabel = payUnitText[emp.payType] || 'บ./ชม.';
 
             const row = document.createElement('div');
             row.className = 'staff-row grid grid-cols-1 lg:grid-cols-12 gap-2 p-3 items-center';
             row.innerHTML = `
                 <div class="col-span-1 lg:col-span-3"><label class="lg:hidden text-xs muted-t">ชื่อ:</label><input type="text" class="control-input w-full text-sm emp-name-edit" value="${escapeHTML(emp.name)}" placeholder="ชื่อ"></div>
                 <div class="col-span-1 lg:col-span-2"><label class="lg:hidden text-xs muted-t">ตำแหน่ง:</label><select class="control-input w-full text-sm emp-role-edit">${roleOptions}</select></div>
-                <div class="col-span-1 lg:col-span-1"><label class="lg:hidden text-xs muted-t">เรทปกติ:</label><input type="number" class="control-input w-full text-sm emp-rate-edit" value="${emp.hourlyRate}" placeholder="ปกติ"></div>
-                <div class="col-span-1 lg:col-span-1"><label class="lg:hidden text-xs muted-t">เรท OT:</label><input type="number" class="control-input w-full text-sm emp-ot-edit" value="${emp.otRate || (emp.hourlyRate*1.5)}" placeholder="OT"></div>
+                <div class="col-span-1 lg:col-span-1"><label class="lg:hidden text-xs muted-t">เรทปกติ (${escapeHTML(unitLabel)}):</label><input type="number" class="control-input w-full text-sm emp-rate-edit" value="${displayBase}" title="เรทปกติ (${escapeHTML(unitLabel)})" placeholder="ปกติ"></div>
+                <div class="col-span-1 lg:col-span-1"><label class="lg:hidden text-xs muted-t">เรท OT:</label><input type="number" class="control-input w-full text-sm emp-ot-edit" value="${displayOt}" title="OT ต่อชั่วโมง" placeholder="OT"></div>
                 <div class="col-span-1 lg:col-span-2"><label class="lg:hidden text-xs muted-t">วันหยุดประจำ:</label><select class="control-input w-full text-sm emp-off-edit">${offOptions}</select></div>
-                <div class="col-span-1 lg:col-span-2"><label class="lg:hidden text-xs muted-t">วันลา (คั่นด้วยลูกน้ำ):</label><input type="text" class="control-input w-full text-sm emp-leave-edit" value="${escapeHTML(leaveStr)}" placeholder="เช่น 2026-05-12, 2026-05-13"></div>
+                <div class="col-span-1 lg:col-span-2"><label class="lg:hidden text-xs muted-t">วันลา (คั่นด้วยลูกน้ำ):</label><input type="text" class="control-input w-full text-sm emp-leave-edit" value="${escapeHTML(leaveStr)}" placeholder="เช่น 10/01/2027 หรือ 2027-01-10"></div>
                 <div class="col-span-1 lg:col-span-1 text-right lg:text-center mt-2 lg:mt-0"><button class="btn btn-danger btn-sm w-full lg:w-auto" type="button">ลบ</button></div>
             `;
             row.querySelectorAll('.emp-name-edit,.emp-role-edit,.emp-rate-edit,.emp-ot-edit,button').forEach(control => { control.disabled = true; });
             staffEditList.appendChild(row);
         });
+    }
+
+    function normalizeLeaveToken(raw) {
+        const value = raw.trim();
+        const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+        if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+        return value;
     }
 
     function syncStaffInputs() {
@@ -661,7 +735,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const off = parseInt(offs[i].value);
             if (employees[i].prefOffDay !== off) employees[i].offDays = off < 0 ? [] : [off];
             employees[i].prefOffDay = off;
-            employees[i].leaveRequests = leaves[i].value.split(',').map(s => s.trim()).filter(s => s.length > 0);
+            employees[i].leaveRequests = leaves[i].value.split(',').map(normalizeLeaveToken).filter(s => s.length > 0);
         });
     }
 
@@ -692,13 +766,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const emp = employees.find(e => e.id === empId);
         if(!emp) return;
 
-        const otRate = emp.otRate || (emp.hourlyRate * 1.5);
         document.getElementById('payslip-emp-name').textContent = `(${escapeHTML(emp.name)})`;
         document.getElementById('payslip-emp-name').dataset.empName = emp.name;
 
+        const modeNote = emp.payType === 'monthly'
+            ? 'เงินเดือนประจำ + OT ตามจริงแต่ละวัน'
+            : emp.payType === 'daily'
+                ? 'รายวันตามเรทที่มีผลในแต่ละวัน · เกิน 8 ชม./วัน คิด OT'
+                : 'รายชั่วโมงตามเรทที่มีผลในแต่ละวัน · เกิน 8 ชม./วัน คิด OT';
+
         let html = `
             <div class="pay-cond">
-                <strong>เงื่อนไข:</strong> เรทปกติ ${emp.hourlyRate} บาท/ชม. | OT ${otRate} บาท/ชม. (ชั่วโมงที่เกิน 8 ชม./วัน · ประมาณการสำหรับเรทรายชั่วโมง)
+                <strong>เงื่อนไข:</strong> ${escapeHTML(rateSummaryText(emp))} (${modeNote})
             </div>
             <table class="pay-table min-w-[500px]">
                 <thead>
@@ -707,13 +786,13 @@ document.addEventListener('DOMContentLoaded', () => {
                         <th>กะที่ทำงาน</th>
                         <th class="text-center">ชม. ปกติ</th>
                         <th class="text-center">ชม. OT</th>
-                        <th class="text-right">รายรับ (บาท)</th>
+                        <th class="text-right">รายรับประมาณ (บาท)</th>
                     </tr>
                 </thead>
                 <tbody>
         `;
 
-        let totalNormHrs = 0, totalOtHrs = 0, grandTotalPay = 0;
+        let totalNormHrs = 0, totalOtHrs = 0, grandTotalPay = 0, totalOtPay = 0;
         let countByTemplate = {}, totalShiftCount = 0;
 
         scheduleData.forEach(day => {
@@ -728,13 +807,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
                 let dailyNormHrs = totalDailyHrs > 8 ? 8 : totalDailyHrs;
                 let dailyOtHrs = totalDailyHrs > 8 ? totalDailyHrs - 8 : 0;
-                let dailyPay = (dailyNormHrs * emp.hourlyRate) + (dailyOtHrs * otRate);
+                const calc = computeDailyPay(emp, day.date, dailyNormHrs, dailyOtHrs);
 
                 totalNormHrs += dailyNormHrs;
                 totalOtHrs += dailyOtHrs;
-                grandTotalPay += dailyPay;
+                totalOtPay += calc.otPay;
+                grandTotalPay += calc.total;
 
                 let shiftsStr = myShifts.map(s => `${s.slotName.replace(':','')} (${s.hrs} ชม.)`).join(', ');
+                const payCell = emp.payType === 'monthly'
+                    ? (calc.otPay > 0 ? `OT ${formatMoney(calc.otPay)}` : 'รวมในเงินเดือน')
+                    : formatMoney(calc.total) + (calc.partialDaily ? ' *' : '');
 
                 html += `
                     <tr>
@@ -742,21 +825,35 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td class="c-muted">${shiftsStr}</td>
                         <td class="text-center">${dailyNormHrs}</td>
                         <td class="text-center ${dailyOtHrs > 0 ? 'c-danger font-bold' : 'c-muted'}">${dailyOtHrs > 0 ? dailyOtHrs : '-'}</td>
-                        <td class="text-right c-primary font-medium">${dailyPay.toLocaleString()}</td>
+                        <td class="text-right c-primary font-medium">${payCell}</td>
                     </tr>
                 `;
             }
         });
 
-        if (totalNormHrs === 0) {
+        const periodEndIso = scheduleData[scheduleData.length - 1]?.date || '';
+        const monthlyBase = emp.payType === 'monthly'
+            ? (periodEndIso ? rateOn(emp, periodEndIso).baseRate : Number(emp.baseRate || 0))
+            : 0;
+        if (emp.payType === 'monthly') grandTotalPay = monthlyBase + totalOtPay;
+
+        if (totalNormHrs === 0 && emp.payType !== 'monthly') {
             html += `<tr><td colspan="5" class="text-center c-muted" data-v8-padded>ไม่มีข้อมูลการเข้าทำงานในรอบบิลนี้</td></tr>`;
         } else {
+            if (emp.payType === 'monthly') {
+                html += `
+                    <tr>
+                        <td colspan="4" class="text-right c-muted">ฐานเงินเดือนประจำรอบนี้:</td>
+                        <td class="text-right font-medium">${formatMoney(monthlyBase)} บาท</td>
+                    </tr>
+                `;
+            }
             html += `
                 <tr class="pay-trow">
-                    <td colspan="2" class="text-right">ยอดรวมทั้งสิ้น (รอบเดือน):</td>
+                    <td colspan="2" class="text-right">ยอดรวมประมาณการ (รอบเดือน):</td>
                     <td class="text-center c-primary">${totalNormHrs} ชม.</td>
                     <td class="text-center c-danger">${totalOtHrs} ชม.</td>
-                    <td class="text-right c-success">${grandTotalPay.toLocaleString()} บาท</td>
+                    <td class="text-right c-success">${formatMoney(grandTotalPay)} บาท</td>
                 </tr>
             `;
         }
@@ -772,8 +869,15 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('payslip-modal').classList.remove('hidden');
     };
 
+    const payslipModal = document.getElementById('payslip-modal');
     document.getElementById('print-schedule-payslip').addEventListener('click', () => window.printPayslip());
-    document.getElementById('close-payslip-modal').addEventListener('click', () => { document.getElementById('payslip-modal').classList.add('hidden'); });
+    document.getElementById('close-payslip-modal').addEventListener('click', () => { payslipModal.classList.add('hidden'); });
+    payslipModal.addEventListener('click', (e) => { if (e.target === payslipModal) payslipModal.classList.add('hidden'); });
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (!payslipModal.classList.contains('hidden')) payslipModal.classList.add('hidden');
+        else if (!staffModal.classList.contains('hidden')) staffModal.classList.add('hidden');
+    });
 
     window.printPayslip = function() {
         const empName = document.getElementById('payslip-emp-name').dataset.empName;
@@ -824,7 +928,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const historyStatus = document.getElementById('schedule-history-status');
     const historyList = document.getElementById('schedule-history-list');
     const departmentSelect = document.getElementById('planner-department');
-    const historyTime = new Intl.DateTimeFormat('th-TH',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Bangkok'});
+    const historyTime = new Intl.DateTimeFormat('th-TH',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'});
 
     function setHistoryBusy(busy) {
         historyList.inert = busy;
