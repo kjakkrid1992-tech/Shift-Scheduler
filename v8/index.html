@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="th">
   <head>
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VORkvqZckVi+D1NvZASna9PQvFuiFHRgXT9blME3g+w=' 'sha256-YgKTrnP5d8AY4mxjrzl/iO5ZxGwX5QaIyFl8/j78aSk=' 'sha256-W0YqcjITaLwQXbeXcEWw9xiGmKKb0Xa+WIg3ZVshhxA=' 'sha256-2CyjvFixb75KKU4je9rOL3tib8u3hnXUMw6nsDeB0Po=' 'sha256-Qr7vSu8Xr1JM9Ea2p0uFVMXo/X+L8gtXzTluKCoXEBo=' 'sha256-6gj1nKbblW7ShVgplpu+ceuyqtV5ulJHYSra/9snuqA=' 'sha256-Ph70DlAVW3FEgX20x2XYX1oRtRW9hDOQ5FxZhC9/WRU=' 'sha256-5vY2myrkpi67aso/uMyu4mTbMTveMwLO0DuqC43dr/g=' 'sha256-PViLWdUpWe0ivyUjpOKf8AV6sb1STY11EN13INaH84Y=' 'sha256-lnwyM8Q4SyXqi65Y8SbuqzmHg/TQsoo108bF63Qq/Tg=' 'sha256-iDxC6AlXHKj3srVghpmk+LAwyuttNHx3AtAM7oXogC0=' 'sha256-ju4pdLcHwJOVhhlbwHOq0Xv1YRH9IcNiPPz5RF/IyIg=' 'sha256-yOlM8lpa7Ki5uxRJ1N4yYHkbxR7UPs9ZN3L66RI0kf0=' 'wasm-unsafe-eval'; style-src 'self' 'sha256-UxXKL7RicEJPLJykbP8qCxB/X9BVByQyuFW/+y7FKOU=' 'sha256-lqnalcU5bByCgnmI9roW0qMwD2Ps3F7er8bA4cLmeho=' 'sha256-xP1oW5GQNTuYkv7mftrgPFwysgyIeCAugyJe+6V+qKQ='; connect-src 'self'; img-src 'self' data:; frame-src 'self' about:; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-VORkvqZckVi+D1NvZASna9PQvFuiFHRgXT9blME3g+w=' 'sha256-YgKTrnP5d8AY4mxjrzl/iO5ZxGwX5QaIyFl8/j78aSk=' 'sha256-W0YqcjITaLwQXbeXcEWw9xiGmKKb0Xa+WIg3ZVshhxA=' 'sha256-2CyjvFixb75KKU4je9rOL3tib8u3hnXUMw6nsDeB0Po=' 'sha256-Qr7vSu8Xr1JM9Ea2p0uFVMXo/X+L8gtXzTluKCoXEBo=' 'sha256-6gj1nKbblW7ShVgplpu+ceuyqtV5ulJHYSra/9snuqA=' 'sha256-Ph70DlAVW3FEgX20x2XYX1oRtRW9hDOQ5FxZhC9/WRU=' 'sha256-5vY2myrkpi67aso/uMyu4mTbMTveMwLO0DuqC43dr/g=' 'sha256-PViLWdUpWe0ivyUjpOKf8AV6sb1STY11EN13INaH84Y=' 'sha256-lnwyM8Q4SyXqi65Y8SbuqzmHg/TQsoo108bF63Qq/Tg=' 'sha256-ZOva8zjGEhUg42cs4L24y0x+DtZw0puQdyH8uU11MB8=' 'sha256-ju4pdLcHwJOVhhlbwHOq0Xv1YRH9IcNiPPz5RF/IyIg=' 'sha256-yOlM8lpa7Ki5uxRJ1N4yYHkbxR7UPs9ZN3L66RI0kf0=' 'wasm-unsafe-eval'; style-src 'self' 'sha256-M2RSNiJI920ELwQ2aeaEzFugMx1Sk8yK6FW91gSo2YA=' 'sha256-lqnalcU5bByCgnmI9roW0qMwD2Ps3F7er8bA4cLmeho=' 'sha256-xP1oW5GQNTuYkv7mftrgPFwysgyIeCAugyJe+6V+qKQ='; connect-src 'self'; img-src 'self' data:; frame-src 'self' about:; object-src 'none'; base-uri 'none'; form-action 'none'">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>BAAN JERGUN | Staff Management</title>
@@ -525,7 +525,10 @@ td small, .date-hint { color: var(--muted); }
   #msDialog > .ms-bar { background: var(--card); }
 }
 #msPaper { background: #fff; color: #111; }
-#msPaper p, #msPaper h2 { color: #111; }
+#msPaper :is(p, h2, div, span, td, th) { color: #111; }
+#msPaper th { background: #f2f4f7; border-color: #444; }
+#msPaper td { background: #fff; border-color: #444; }
+#msPaper tbody tr:hover { background: transparent; }
 #rosterReview { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: var(--shadow); }
 #rosterReview .tablewrap { border-color: var(--line); }
 #reviewProblems:not(:empty), .review-over { background: var(--danger-soft); color: var(--danger); }
@@ -539,6 +542,7 @@ td small, .date-hint { color: var(--muted); }
   #employeeView .staff-toolbar select, #manualSlipView .ms-filters select { width: 100%; min-width: 120px; }
 }
 @media print {
+  html:has(body.printing-manual-slip), body.printing-manual-slip { background: #fff !important; color: #111 !important; }
   body.printing-manual-slip :is(header, #message, .tabs, #localBackup, .v8-header-actions) { display: none !important; }
 }
 </style>
@@ -1061,6 +1065,7 @@ td small, .date-hint { color: var(--muted); }
             <div class="ms-bar">
               <h2 id="msPreviewHeading" tabindex="-1">ตัวอย่างใบแจ้งเงินเดือน</h2>
               <button id="msPreviewClose" type="button">กลับ</button>
+              <button id="msDownload" type="button">บันทึกเป็นไฟล์</button>
               <button id="msPrint" class="primary" type="button">พิมพ์ใบแจ้งเงินเดือน</button>
             </div>
             <div id="msPaper"></div>
@@ -2207,6 +2212,7 @@ const api={estimateSlip,completeSuggestions,parseAmount,summarize,net,canonical,
     entriesIdentity = '',
     defaultAccount = '',
     previewTrigger = null,
+    previewMeta = null,
     slips,
     periods,
     attendance,
@@ -2692,9 +2698,11 @@ const api={estimateSlip,completeSuggestions,parseAmount,summarize,net,canonical,
     document.body.classList.remove('printing-manual-slip');
     if (restoreFocus && previewTrigger?.isConnected) previewTrigger.focus();
     previewTrigger = null;
+    previewMeta = null;
   }
   function showPaper(doc, period) {
     if ($('msDialog').hidden) previewTrigger = document.activeElement;
+    previewMeta = { employee: doc.employee || 'employee', end: period?.end_date || '' };
     const box = $('msPaper');
     renderSlip(box, doc, period);
     const signatures = el('div');
@@ -2825,6 +2833,41 @@ const api={estimateSlip,completeSuggestions,parseAmount,summarize,net,canonical,
     if (reviewed) showPaper(reviewed.doc, reviewed.period);
   };
   window.addEventListener('afterprint', () => document.body.classList.remove('printing-manual-slip'));
+  $('msDownload').onclick = () => {
+    if ($('msDialog').hidden) return;
+    const safeName = String(previewMeta?.employee || 'payslip')
+      .replace(/[\\/:*?"<>|\s]+/g, '_')
+      .slice(0, 60);
+    const suffix = previewMeta?.end ? '-' + previewMeta.end : '';
+    const htmlDoc =
+      '<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>ใบแจ้งเงินเดือน - ' +
+      String(previewMeta?.employee || '').replace(/[<>&"]/g, '') +
+      '</title>\u003cstyle>' +
+      '*{box-sizing:border-box}body{font-family:system-ui,"Noto Sans Thai",sans-serif;background:#f0f4f8;color:#111;margin:0;padding:16px;font-size:14px;line-height:1.5}' +
+      '.bar{max-width:740px;margin:0 auto 12px;display:flex;justify-content:flex-end;gap:8px}' +
+      '.bar button{cursor:pointer;border:1px solid #1976D2;background:#1976D2;color:#fff;border-radius:8px;padding:8px 16px;font:600 14px inherit}' +
+      '.paper{max-width:740px;margin:0 auto;background:#fff;color:#111;padding:24px;border:1px solid #dee2e6;border-radius:10px}' +
+      '.ms-paper-title{text-align:center}.ms-paper-title h2{margin:0 0 4px;font-size:18px}.ms-paper-title p{margin:0 0 12px}' +
+      '.ms-paper-meta,.ms-paper-sign{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:10px 0}.ms-paper-sign{margin-top:28px}' +
+      'table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #444;padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}' +
+      'th{background:#f2f4f7}tr>:nth-child(even){text-align:right;width:19%}' +
+      '@media print{body{background:#fff;padding:0}.bar{display:none}.paper{border:0;border-radius:0;padding:0;max-width:none}tr{break-inside:avoid}}' +
+      '\u003c/style>\u003c/head><body>' +
+      '<div class="bar"><button type="button" onclick="window.print()">พิมพ์ / บันทึก PDF</button></div>' +
+      '<div class="paper">' +
+      $('msPaper').innerHTML +
+      '</div></body>\u003c/html>';
+    const url = URL.createObjectURL(new Blob([htmlDoc], { type: 'text/html;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'payslip-' + safeName + suffix + '.html';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status('บันทึกไฟล์ใบแจ้งเงินเดือนแล้ว · เปิดไฟล์ด้วย Chrome/Edge เพื่อดู Print Preview หรือบันทึกเป็น PDF');
+  };
   $('msPrint').onclick = () => {
     if ($('msDialog').hidden) return;
     document.body.classList.add('printing-manual-slip');
